@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Generador de Examen de Estadística Bayesiana</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        .card {
+            background-color: white;
+            border-radius: 0.75rem;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+        }
+        .btn {
+            transition: all 0.2s ease-in-out;
+        }
+        .btn:hover {
+            transform: scale(1.05);
+        }
+        .prose { max-width: none; }
+        pre {
+            background-color: #f3f4f6;
+            padding: 1rem;
+            border-radius: 0.5rem;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 text-gray-800">
+
+    <div id="app" class="container mx-auto p-4 md:p-8 max-w-4xl">
+        
+        <header class="text-center mb-8 flex flex-col items-center">
+            <img src="logo_santoto.png" alt="Logo Universidad Santo Tomás" class="h-20 w-auto mb-4 object-contain">
+            <h1 class="text-4xl font-bold text-gray-900">Examen de Estadística Bayesiana</h1>
+        </header>
+
+        <!-- Pantalla de Inicio -->
+        <div id="start-screen" class="p-8 card">
+            <h2 class="text-2xl font-semibold mb-4 text-center">Instrucciones</h2>
+            <div class="mb-6 text-left space-y-3">
+                <p>1. Ingrese su número de documento sin puntos ni comas para generar su examen único.</p>
+                <p>2. El examen consta de 4 puntos aleatorios. Uno de ellos siempre requerirá métodos de simulación (MCMC).</p>
+                <p class="font-bold text-red-600 p-3 bg-red-50 rounded-lg">3. ¡MUY IMPORTANTE! Este es un único intento. Una vez que genere su examen, no podrá volver a hacerlo. Asegúrese de hacer clic en "Descargar / Imprimir Examen" para guardarlo como PDF inmediatamente.</p>
+                <p>4. Debe entregar su solución en un único archivo R Markdown (.Rmd). Debajo de su examen encontrará una plantilla. <b>Es obligatorio usar esta plantilla.</b> Las entregas que no sigan este formato serán penalizadas.</p>
+                <p>5. Lea cuidadosamente cada problema. Los valores en los enunciados son únicos para su examen.</p>
+            </div>
+            
+            <div class="max-w-sm mx-auto text-center">
+                <label for="student-id" class="block text-sm font-medium text-gray-700 mb-2">Número de Documento del Estudiante:</label>
+                <input type="text" id="student-id" class="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500" placeholder="Ej: 1022334455">
+                <p id="id-error" class="text-red-500 text-sm mt-1 hidden">Por favor, ingrese un número de documento.</p>
+            </div>
+
+            <div class="text-center">
+                <button id="start-btn" class="btn mt-6 bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-8 rounded-lg shadow-lg">
+                    Generar y Comenzar Examen
+                </button>
+            </div>
+        </div>
+
+        <!-- Pantalla de Bloqueo -->
+        <div id="lockout-screen" class="hidden text-center p-8 card bg-yellow-50 border border-yellow-300">
+             <h2 class="text-2xl font-semibold mb-4 text-yellow-800">Examen ya Generado</h2>
+             <p class="text-yellow-700">Usted ya ha generado un examen con este número de documento. No es posible generar uno nuevo.</p>
+             <p class="mt-4 text-yellow-700">Por favor, utilice el archivo PDF que descargó al iniciar el examen por primera vez. Si no lo guardó, contacte a su profesor.</p>
+        </div>
+
+        <!-- Vista del Examen -->
+        <div id="exam-view" class="hidden">
+            <div class="mb-4 text-sm text-gray-600 p-4 bg-blue-50 rounded-lg">
+                <p><strong>Estudiante ID:</strong> <span id="display-id"></span></p>
+                <p>Examen generado el <span id="timestamp"></span>.</p>
+            </div>
+            <div id="exam-questions" class="space-y-8">
+                <!-- Las preguntas se insertarán aquí -->
+            </div>
+             <div class="mt-8 text-center">
+                <button onclick="window.print()" class="btn bg-green-600 hover:bg-green-700 text-white font-bold py-3 px-8 rounded-lg shadow-lg">
+                    Descargar / Imprimir Examen
+                </button>
+            </div>
+
+            <!-- Plantilla Rmd -->
+            <div id="rmd-template-view" class="mt-12 card p-6">
+                <h2 class="text-2xl font-semibold mb-4">Plantilla Obligatoria para Solución (.Rmd)</h2>
+                <p class="mb-4">Copie y pegue este contenido en un nuevo archivo .Rmd en RStudio para comenzar su solución.</p>
+                <div class="relative">
+                    <button id="copy-btn" class="btn absolute top-2 right-2 bg-gray-600 hover:bg-gray-700 text-white font-bold py-1 px-3 rounded-md text-sm">Copiar</button>
+                    <pre><code id="rmd-code" class="language-markdown"></code></pre>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const startScreen = document.getElementById('start-screen');
+            const lockoutScreen = document.getElementById('lockout-screen');
+            const examView = document.getElementById('exam-view');
+            const startBtn = document.getElementById('start-btn');
+            const studentIdInput = document.getElementById('student-id');
+            const idError = document.getElementById('id-error');
+            const examQuestionsContainer = document.getElementById('exam-questions');
+            const displayId = document.getElementById('display-id');
+            const timestamp = document.getElementById('timestamp');
+            const rmdCode = document.getElementById('rmd-code');
+            const copyBtn = document.getElementById('copy-btn');
+
+            let seededRandom;
+
+            // --- Funciones para Generador de Números Aleatorios Basado en Semilla ---
+            function cyrb128(str) {
+                let h1 = 1779033703, h2 = 3144134277,
+                    h3 = 1013904242, h4 = 2773480762;
+                for (let i = 0, k; i < str.length; i++) {
+                    k = str.charCodeAt(i);
+                    h1 = h2 ^ Math.imul(h1 ^ k, 597399067);
+                    h2 = h3 ^ Math.imul(h2 ^ k, 2869860233);
+                    h3 = h4 ^ Math.imul(h3 ^ k, 951274213);
+                    h4 = h1 ^ Math.imul(h4 ^ k, 2716044179);
+                }
+                h1 = Math.imul(h3 ^ (h1 >>> 18), 597399067);
+                h2 = Math.imul(h4 ^ (h2 >>> 22), 2869860233);
+                h3 = Math.imul(h1 ^ (h3 >>> 17), 951274213);
+                h4 = Math.imul(h2 ^ (h4 >>> 19), 2716044179);
+                return [(h1^h2^h3^h4)>>>0, (h2^h1)>>>0, (h3^h1)>>>0, (h4^h1)>>>0];
+            }
+
+            function mulberry32(a) {
+                return function() {
+                  let t = a += 0x6D2B79F5;
+                  t = Math.imul(t ^ t >>> 15, t | 1);
+                  t ^= t + Math.imul(t ^ t >>> 7, t | 61);
+                  return ((t ^ t >>> 14) >>> 0) / 4294967296;
+                }
+            }
+            
+            const randInt = (min, max) => Math.floor(seededRandom() * (max - min + 1)) + min;
+            const roundTo = (num, places) => Math.round(num * (10**places)) / (10**places);
+
+            // --- BANCO DE PREGUNTAS (sin cambios) ---
+            const questionBank = [
+                // --- Preguntas de Simulación (MCMC) - 3 ---
+                {
+                    topic: 'Simulación MCMC', type: 'simulation',
+                    questionText: (seededRandom) => {
+                        const n = randInt(80, 120);
+                        const y = randInt(Math.floor(n * 0.1), Math.floor(n * 0.2));
+                        return `
+                        <h3 class="font-semibold text-lg mb-2">Análisis de Efectividad de Campaña de Marketing</h3>
+                        <p>Una startup tecnológica ha lanzado una campaña de marketing digital para aumentar las conversiones (compras) en su sitio web. Quieren modelar la probabilidad de conversión, \\(\\theta\\), de un usuario que visita el sitio. Basándose en campañas similares en el sector, creen que \\(\\theta\\) podría seguir una distribución Beta(a=2, b=10), reflejando un optimismo cauto.</p>
+                        <p class="mt-2">Después de una semana, observan que de <b>${n}</b> nuevos visitantes, <b>${y}</b> realizaron una compra. Sin embargo, el modelo de conversión no es tan simple. El equipo de datos sospecha que la verosimilitud de observar \\(y=${y}\\) conversiones de \\(n=${n}\\) visitantes está moderada por una función logística no estándar, de modo que la verosimilitud es proporcional a: \\(L(\\theta|y) \\propto [\\theta^y(1-\\theta)^{n-y}]^{1/(1+\\theta)}\\).</p>
+                        <p class="mt-4 font-semibold">Se pide:</p>
+                        <ol class="list-decimal list-inside mt-2 space-y-2">
+                            <li>Escriba la distribución posterior para \\(\\theta\\), \\(p(\\theta|y)\\), de forma proporcional. Explique por qué esta posterior no es una distribución conocida y por qué el análisis no es conjugado.</li>
+                            <li>Diseñe un algoritmo de Metropolis-Hastings para obtener una muestra de la distribución posterior de \\(\\theta\\). Describa claramente su elección de la distribución de propuesta y el cálculo del ratio de aceptación.</li>
+                            <li>Basado en su simulación, construya un intervalo de credibilidad del 95% para \\(\\theta\\) y estime la media posterior.</li>
+                            <li>¿Qué le recomendaría a la startup sobre la efectividad de la campaña? ¿Deberían continuarla, detenerla o modificarla? Justifique con sus resultados.</li>
+                        </ol>
+                    `
+                    }
+                },
+                {
+                    topic: 'Simulación MCMC', type: 'simulation',
+                    questionText: (seededRandom) => {
+                        const n_meds = 5;
+                        const measurements = Array.from({length: n_meds}, () => roundTo(11.5 + (seededRandom() * 4 - 2), 1));
+                        return `
+                        <h3 class="font-semibold text-lg mb-2">Calibración de un Sensor Ambiental</h3>
+                        <p>Un científico ambiental está utilizando un nuevo sensor para medir la concentración de un contaminante, \\(\\mu\\), en muestras de agua. El sensor tiene un error de medición que se sabe que sigue una distribución normal con media 0 y desviación estándar de 2 ppm. El científico toma ${n_meds} mediciones de una misma fuente de agua: <b>[${measurements.join(', ')}]</b>.</p>
+                        <p class="mt-2">Por regulaciones ambientales, se sabe que es extremadamente raro que la concentración de este contaminante supere las 20 ppm. Para reflejar este conocimiento previo, el científico elige una previa para \\(\\mu\\) que es una distribución de Cauchy truncada, centrada en 10, con parámetro de escala 1, y truncada en el intervalo [0, 20]. La densidad de esta previa es \\(p(\\mu) \\propto \\frac{1}{1 + (\\mu - 10)^2}\\) para \\(\\mu \\in [0, 20]\\).</p>
+                        <p class="mt-4 font-semibold">Se pide:</p>
+                        <ol class="list-decimal list-inside mt-2 space-y-2">
+                            <li>Combine la verosimilitud Normal de los datos con la previa de Cauchy truncada para escribir la forma proporcional de la distribución posterior \\(p(\\mu|\\text{datos})\\). Justifique por qué este modelo no es conjugado.</li>
+                            <li>Proponga un algoritmo de Aceptación y Rechazo para simular muestras de esta posterior. Defina cuidadosamente la distribución de propuesta \\(g(\\mu)\\) y la constante M. ¿Qué dificultades prácticas podría encontrar?</li>
+                            <li>Como alternativa (o si A/R es ineficiente), diseñe un algoritmo de Metropolis-Hastings para el mismo propósito. Especifique la distribución de propuesta que usaría.</li>
+                            <li>Genere la muestra y calcule la probabilidad posterior de que la concentración del contaminante supere el umbral regulatorio de 15 ppm, \\(P(\\mu > 15 | \\text{datos})\\). ¿Qué conclusión puede dar el científico?</li>
+                        </ol>
+                    `
+                    }
+                },
+                {
+                    topic: 'Simulación MCMC con Censura', type: 'simulation',
+                    questionText: (seededRandom) => {
+                        const n_patients = randInt(25, 35);
+                        let times = [];
+                        let status = [];
+                        for(let i=0; i<n_patients; i++){
+                            let true_time = 10 + (seededRandom()*20); // Tiempo de supervivencia real
+                            let study_end = 24; // El estudio termina a los 24 meses
+                            if(true_time < study_end){
+                                times.push(roundTo(true_time, 1));
+                                status.push(1); // 1 = evento observado (falleció)
+                            } else {
+                                times.push(study_end);
+                                status.push(0); // 0 = censurado (seguía vivo al final)
+                            }
+                        }
+                        const n_censored = status.filter(s => s === 0).length;
+                        return `
+                        <h3 class="font-semibold text-lg mb-2">Análisis de Supervivencia con Datos Censurados</h3>
+                        <p>Un hospital está probando un nuevo tratamiento para una enfermedad grave. Se monitorea a un grupo de <b>${n_patients}</b> pacientes durante 24 meses. Se asume que el tiempo de supervivencia (en meses) de un paciente, \\(T\\), sigue una distribución Exponencial con tasa \\(\\lambda\\). Quieren estimar \\(\\lambda\\) para entender la efectividad del tratamiento (una \\(\\lambda\\) más baja es mejor).</p>
+                        <p class="mt-2">Al final del estudio, de los ${n_patients} pacientes, <b>${n_patients - n_censored}</b> fallecieron antes de los 24 meses y los <b>${n_censored}</b> restantes seguían vivos. Esto se conoce como <b>censura por derecha</b>. Los datos observados son un vector de tiempos \\(t = (t_1, ..., t_{${n_patients}})\\) y un vector de estado \\(\\delta = (\\delta_1, ..., \\delta_{${n_patients}})\\), donde \\(\\delta_i=1\\) si el evento fue observado y \\(\\delta_i=0\\) si fue censurado. La verosimilitud para este tipo de datos es: $$L(\\lambda | t, \\delta) = \\prod_{i=1}^{n} [\\lambda e^{-\\lambda t_i}]^{\\delta_i} [e^{-\\lambda t_i}]^{1-\\delta_i}$$</p>
+                        <p class="mt-2">Se elige una previa Gamma(a=2, b=30) para \\(\\lambda\\), sugiriendo una creencia previa de que el tiempo medio de supervivencia (1/\\(\\lambda\\)) es de alrededor de 15 meses.</p>
+                        <p class="mt-4 font-semibold">Se pide:</p>
+                        <ol class="list-decimal list-inside mt-2 space-y-2">
+                            <li>Escriba la distribución posterior para \\(\\lambda\\), \\(p(\\lambda|t, \\delta)\\), de forma proporcional. ¿Es este un modelo conjugado? Justifique su respuesta.</li>
+                            <li>Diseñe un algoritmo de Metropolis-Hastings para obtener una muestra de la distribución posterior de \\(\\lambda\\).</li>
+                            <li>Suponga que la suma de los tiempos observados (censurados y no censurados) es \\(\\sum t_i = ${roundTo(times.reduce((a,b)=>a+b,0), 0)}\\). Genere la muestra y calcule la media posterior para \\(\\lambda\\) y un intervalo de credibilidad del 95%.</li>
+                            <li>El tratamiento se considerará un éxito si hay una alta probabilidad de que el tiempo medio de supervivencia (1/\\(\\lambda\\)) sea mayor a 20 meses. Calcule \\(P(1/\\lambda > 20 | \\text{datos})\\). ¿Qué recomendación le daría al hospital?</li>
+                        </ol>
+                    `
+                    }
+                },
+                {
+                    topic: 'Intervalos de Credibilidad', type: 'theory',
+                    questionText: (seededRandom) => {
+                        const n = randInt(15, 25);
+                        const sum_y = randInt(n * 2, n * 4);
+                        return `
+                        <h3 class="font-semibold text-lg mb-2">Análisis de Tiempos de Espera en un Call Center</h3>
+                        <p>El gerente de un call center quiere estimar el tiempo medio entre llegadas de llamadas, \\(1/\\lambda\\). Modela el tiempo de espera con una distribución Exponencial, \\(f(y|\\lambda) = \\lambda e^{-\\lambda y}\\). Para la previa de la tasa \\(\\lambda\\), y después de consultar a expertos, decide usar una distribución Gamma(a=3, b=10).</p>
+                        <p class="mt-2">Se toma una muestra de <b>${n}</b> llamadas, y la suma de los tiempos de espera es de <b>${sum_y}</b> minutos (\\(\\sum y_i = ${sum_y}\\)). Para este modelo, la posterior de \\(\\lambda\\) también es una Gamma con parámetros \\(a' = a + n\\) y \\(b' = b + \\sum y_i\\).</p>
+                        <p class="mt-4 font-semibold">Se pide:</p>
+                        <ol class="list-decimal list-inside mt-2 space-y-2">
+                            <li>Calcule los parámetros de la distribución posterior de \\(\\lambda\\).</li>
+                            <li>Encuentre el intervalo de credibilidad del 95% para \\(\\lambda\\) utilizando los cuantiles de la distribución posterior.</li>
+                            <li>Interprete este intervalo en el contexto del problema para el gerente.</li>
+                            <li>¿En qué se diferencia fundamentalmente esta interpretación de la de un intervalo de confianza frecuentista?</li>
+                        </ol>
+                    `
+                    }
+                },
+                {
+                    topic: 'Factor de Bayes', type: 'theory',
+                    questionText: (seededRandom) => {
+                        const n_a = randInt(180, 220);
+                        const y_a = randInt(Math.floor(n_a * 0.08), Math.floor(n_a * 0.12));
+                        const n_b = randInt(180, 220);
+                        const y_b = randInt(Math.floor(n_b * 0.13), Math.floor(n_b * 0.18));
+                        return `
+                        <h3 class="font-semibold text-lg mb-2">Pruebas A/B para una Tienda Online</h3>
+                        <p>Una tienda online está probando dos versiones de su página de pago: la versión A (actual) y la versión B (nueva). Quieren determinar si la probabilidad de completar una compra, \\(\\theta\\), es mayor con la versión B. Se tienen los siguientes datos:</p>
+                        <ul class="list-disc list-inside mt-2">
+                            <li><b>Versión A:</b> ${n_a} visitantes, ${y_a} completaron la compra.</li>
+                            <li><b>Versión B:</b> ${n_b} visitantes, ${y_b} completaron la compra.</li>
+                        </ul>
+                        <p class="mt-2">Se quiere comparar la hipótesis nula \\(H_0: \\theta_A \\ge \\theta_B\\) contra la hipótesis alternativa \\(H_1: \\theta_A < \\theta_B\\) (la versión B es mejor). Para ambas \\(\\theta_A\\) y \\(\\theta_B\\), se asume una previa uniforme Beta(1,1).</p>
+                        <p class="mt-4 font-semibold">Se pide:</p>
+                        <ol class="list-decimal list-inside mt-2 space-y-2">
+                            <li>Explique conceptualmente qué es el Factor de Bayes y cómo se utiliza para comparar estas dos hipótesis.</li>
+                            <li>Describa un método de simulación (Monte Carlo) que podría usar para aproximar la probabilidad posterior de cada hipótesis, y a partir de allí, el Factor de Bayes \\(BF_{10}\\), asumiendo probabilidades previas iguales para las hipótesis.</li>
+                            <li>Realice la simulación. Estime \\(P(H_1 | \\text{datos})\\) y el Factor de Bayes.</li>
+                            <li>Interprete el valor del Factor de Bayes obtenido. ¿Qué recomendación le daría al dueño de la tienda online?</li>
+                        </ol>
+                    `
+                    }
+                },
+                {
+                    topic: 'Experimento Normal', type: 'theory',
+                    questionText: (seededRandom) => {
+                        const n = randInt(10, 15);
+                        const y_bar = roundTo(25 + (seededRandom() * 4 - 2), 1);
+                        const s2 = roundTo(4 + (seededRandom() * 3 - 1.5), 1);
+                        const threshold = Math.floor(y_bar) - 1;
+                        return `
+                        <h3 class="font-semibold text-lg mb-2">Estimación del Rendimiento de Baterías</h3>
+                        <p>Un fabricante de smartphones está analizando la duración de una nueva batería. Se asume que la duración en horas, \\(Y\\), sigue una distribución Normal \\(N(\\mu, \\sigma^2)\\), donde tanto la media \\(\\mu\\) como la varianza \\(\\sigma^2\\) son desconocidas. Se toma una muestra de <b>${n}</b> baterías, obteniendo una media muestral \\(\\bar{y} = ${y_bar}\\) horas y una cuasivarianza muestral \\(s^2 = ${s2}\\).</p>
+                        <p class="mt-2">Se utiliza una previa no informativa estándar: \\(p(\\mu, \\sigma^2) \\propto 1/\\sigma^2\\). Con esta previa, la posterior marginal de \\(\\mu\\) sigue una distribución t-Student: $$ (\\mu | y) \\sim t_{n-1} \\left( \\bar{y}, \\frac{s^2}{n} \\right) $$</p>
+                        <p class="mt-4 font-semibold">Se pide:</p>
+                        <ol class="list-decimal list-inside mt-2 space-y-2">
+                            <li>Identifique los parámetros (grados de libertad, localización y escala) de la distribución t-Student posterior para \\(\\mu\\).</li>
+                            <li>Calcule e interprete un intervalo de credibilidad del 95% para la duración media de la batería, \\(\\mu\\).</li>
+                            <li>La distribución posterior marginal para \\(\\sigma^2\\) es una Inversa-Gamma Escalada. Describa cómo la usaría para hacer inferencia sobre la variabilidad de la duración de las baterías.</li>
+                            <li>El equipo de marketing quiere anunciar que la batería dura "más de ${threshold} horas". Calcule la probabilidad posterior de que \\(\\mu > ${threshold}\\). ¿Qué le diría al equipo de marketing si esta probabilidad es del 85% vs. si es del 99.9%?</li>
+                        </ol>
+                    `
+                    }
+                },
+                {
+                    topic: 'Experimento Multinomial', type: 'theory',
+                    questionText: (seededRandom) => {
+                        const n = 100;
+                        const p1 = seededRandom() * 0.4 + 0.3; // 30-70%
+                        const p2 = seededRandom() * (1 - p1 - 0.1) + 0.1;
+                        const p3 = 1 - p1 - p2;
+                        let counts = [Math.round(p1*n), Math.round(p2*n), 0];
+                        counts[2] = n - counts[0] - counts[1];
+                        return `
+                        <h3 class="font-semibold text-lg mb-2">Análisis de Preferencias de Sabor</h3>
+                        <p>Una empresa de bebidas quiere entender las preferencias del mercado entre tres posibles sabores: Cereza, Lima y Mango. Se realiza una encuesta a <b>${n}</b> personas, y los resultados son: <b>${counts[0]}</b> prefieren Cereza, <b>${counts[1]}</b> prefieren Lima y <b>${counts[2]}</b> prefieren Mango.</p>
+                        <p class="mt-2">El vector de proporciones de preferencia es \\(\\theta = (\\theta_C, \\theta_L, \\theta_M)\\), con \\(\\sum \\theta_i = 1\\). Basado en estudios de mercado previos, el equipo de marketing elicita una previa de Dirichlet con vector de parámetros \\(\\alpha = (10, 8, 5)\\).</p>
+                        <p class="mt-4 font-semibold">Se pide:</p>
+                        <ol class="list-decimal list-inside mt-2 space-y-2">
+                            <li>Determine la distribución posterior para el vector de proporciones \\(\\theta\\). Especifique sus parámetros.</li>
+                            <li>Calcule la media posterior para la proporción de preferencia de cada sabor (E[\\(\\theta_i | y\\)]). Compare con la media de la previa.</li>
+                            <li>Describa cómo obtendría una muestra de la distribución posterior para calcular la probabilidad de que el sabor Cereza sea el más popular: \\(P(\\theta_C > \\theta_L \\text{ y } \\theta_C > \\theta_M | y)\\).</li>
+                            <li>¿Qué sabor le recomendaría a la empresa priorizar en su campaña de lanzamiento y por qué?</li>
+                        </ol>
+                    `
+                    }
+                },
+                {
+                    topic: 'Previas de Jeffreys', type: 'theory',
+                    questionText: `
+                        <h3 class="font-semibold text-lg mb-2">Análisis de la Tasa de Llegada de Clientes</h3>
+                        <p>El dueño de una nueva cafetería quiere estimar la tasa promedio de llegada de clientes por hora, \\(\\lambda\\). Asume que el número de clientes que llegan en una hora sigue una distribución de Poisson con parámetro \\(\\lambda\\). Al ser un negocio nuevo, decide usar una previa no informativa de Jeffreys.</p>
+                        <p class="mt-4 font-semibold">Se pide:</p>
+                        <ol class="list-decimal list-inside mt-2 space-y-2">
+                            <li>Explique el principio de invarianza bajo reparametrización que motiva la construcción de las previas de Jeffreys.</li>
+                            <li>Derive la previa de Jeffreys para el parámetro \\(\\lambda\\) de una distribución de Poisson. (Recordatorio: La información de Fisher para \\(\\lambda\\) de una Poisson es \\(I(\\lambda) = 1/\\lambda\\)).</li>
+                            <li>La previa que ha derivado, ¿es propia o impropia? Explique las implicaciones prácticas de esto.</li>
+                            <li>Si después de observar durante 10 horas se contaron un total de 80 clientes, y se usa la previa de Jeffreys, la posterior para \\(\\lambda\\) resulta ser una Gamma. ¿Cuáles serían los parámetros de esta Gamma posterior?</li>
+                        </ol>
+                    `
+                },
+                {
+                    topic: 'Aceptación y Rechazo', type: 'theory',
+                     questionText: `
+                        <h3 class="font-semibold text-lg mb-2">Simulación de una Posterior Truncada</h3>
+                        <p>Suponga que, tras combinar una verosimilitud Normal y una previa particular, la distribución posterior de un parámetro \\(\\theta\\) es una distribución Normal con media \\(\\mu=10\\) y desviación estándar \\(\\sigma=3\\), pero <b>truncada</b> en el intervalo [5, 15]. Es decir, \\(p(\\theta|y) = k \\cdot \\phi(\\theta; 10, 3^2)\\) para \\(\\theta \\in [5, 15]\\) y 0 en otro caso, donde \\(\\phi\\) es la densidad Normal y \\(k\\) es la constante de normalización.</p>
+                         <p class="mt-4 font-semibold">Se pide:</p>
+                        <ol class="list-decimal list-inside mt-2 space-y-2">
+                            <li>Explique por qué el método de la transformada inversa no es directamente aplicable para simular de esta distribución sin conocer la constante \\(k\\) y la función de distribución acumulada.</li>
+                            <li>Diseñe un algoritmo de Aceptación y Rechazo para generar muestras de esta posterior truncada.</li>
+                            <li>Especifique su elección para la distribución de propuesta \\(g(\\theta)\\) y la constante \\(M\\). Justifique por qué su elección es válida y busque que sea lo más eficiente posible.</li>
+                            <li>¿Cuál es la eficiencia esperada de su algoritmo? (Es decir, ¿qué proporción de puntos generados de \\(g(\\theta)\\) espera aceptar?).</li>
+                        </ol>
+                    `
+                },
+                 {
+                    topic: 'Intervalo de Credibilidad vs Confianza', type: 'theory',
+                    questionText: `
+                        <h3 class="font-semibold text-lg mb-2">Interpretación de Resultados Inferencia</h3>
+                        <p>Un analista de datos realiza dos análisis para estimar la proporción \\(\\theta\\) de usuarios que harán clic en un anuncio.
+                        <br>1. <b>Analista Frecuentista:</b> Recolecta datos y construye un intervalo de confianza del 95% para \\(\\theta\\), obteniendo [0.07, 0.13].
+                        <br>2. <b>Analista Bayesiano:</b> Usa una previa Beta, recolecta los mismos datos, y calcula un intervalo de credibilidad del 95% para \\(\\theta\\), obteniendo [0.08, 0.12].</p>
+                         <p class="mt-4 font-semibold">Se pide:</p>
+                        <ol class="list-decimal list-inside mt-2 space-y-2">
+                            <li>Interprete el intervalo de confianza [0.07, 0.13]. ¿Cuál de las siguientes afirmaciones es correcta y por qué?
+                                <br>a) "Hay una probabilidad del 95% de que el verdadero valor de \\(\\theta\\) esté entre 0.07 y 0.13".
+                                <br>b) "Si repitiéramos el experimento muchas veces, el 95% de los intervalos de confianza calculados contendrían el verdadero valor de \\(\\theta\\)".</li>
+                            <li>Ahora, interprete el intervalo de credibilidad bayesiano [0.08, 0.12]. ¿Cómo se relaciona esta interpretación con la afirmación (a) del punto anterior?</li>
+                            <li>¿Por qué los dos intervalos son numéricamente diferentes, aunque se basen en los mismos datos?</li>
+                            <li>Si tuviera que explicarle a un gerente de producto (sin conocimiento estadístico) qué puede concluir sobre \\(\\theta\\), ¿qué enfoque (frecuentista o bayesiano) le resultaría más intuitivo de comunicar y por qué?</li>
+                        </ol>
+                    `
+                }
+            ];
+
+            function generateExam(rng) {
+                const simulationQuestions = questionBank.filter(q => q.type === 'simulation');
+                let theoryQuestions = questionBank.filter(q => q.type !== 'simulation');
+
+                const shuffleArray = (array) => {
+                    for (let i = array.length - 1; i > 0; i--) {
+                        const j = Math.floor(rng() * (i + 1));
+                        [array[i], array[j]] = [array[j], array[i]];
+                    }
+                }
+                
+                shuffleArray(simulationQuestions);
+                shuffleArray(theoryQuestions);
+                
+                const simQuestion = simulationQuestions[0];
+                const selectedTheory = theoryQuestions.slice(0, 3);
+                
+                let exam = [simQuestion, ...selectedTheory];
+                shuffleArray(exam);
+                
+                return exam;
+            }
+
+            function displayExam(exam, rng) {
+                examQuestionsContainer.innerHTML = '';
+                exam.forEach((q, index) => {
+                    const questionEl = document.createElement('div');
+                    questionEl.className = 'card p-6';
+                    
+                    const questionContent = typeof q.questionText === 'function' ? q.questionText(rng) : q.questionText;
+
+                    questionEl.innerHTML = `
+                        <h2 class="text-xl font-bold mb-4">Punto ${index + 1}</h2>
+                        <div class="prose">${questionContent}</div>
+                    `;
+                    examQuestionsContainer.appendChild(questionEl);
+                });
+                MathJax.typeset();
+            }
+
+            function generateRmdTemplate(studentId) {
+                return `---
+title: "Solución Examen Estadística Bayesiana"
+author: "ID: ${studentId}"
+date: "\`r Sys.Date()\`"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    theme: united
+---
+
+\`\`\`{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE)
+# Librerías recomendadas
+# library(ggplot2)
+# library(dplyr)
+# library(coda)
+\`\`\`
+
+---
+
+# Punto 1
+
+(Enunciado del Punto 1 aquí, puede copiarlo y pegarlo)
+
+## Análisis y Conclusiones
+
+(Escriba aquí su análisis, interpretación de resultados y conclusiones en el contexto del problema.)
+
+## Código R
+
+\`\`\`{r punto1}
+# Escriba aquí su código de R para el Punto 1.
+# Incluya la simulación, cálculo de intervalos, probabilidades, etc.
+\`\`\`
+
+---
+
+# Punto 2
+
+(Enunciado del Punto 2 aquí)
+
+## Análisis y Conclusiones
+
+(Escriba aquí su análisis, interpretación de resultados y conclusiones en el contexto del problema.)
+
+## Código R
+
+\`\`\`{r punto2}
+# Escriba aquí su código de R para el Punto 2.
+\`\`\`
+
+---
+
+# Punto 3
+
+(Enunciado del Punto 3 aquí)
+
+## Análisis y Conclusiones
+
+(Escriba aquí su análisis, interpretación de resultados y conclusiones en el contexto del problema.)
+
+## Código R
+
+\`\`\`{r punto3}
+# Escriba aquí su código de R para el Punto 3.
+\`\`\`
+
+---
+
+# Punto 4
+
+(Enunciado del Punto 4 aquí)
+
+## Análisis y Conclusiones
+
+(Escriba aquí su análisis, interpretación de resultados y conclusiones en el contexto del problema.)
+
+## Código R
+
+\`\`\`{r punto4}
+# Escriba aquí su código de R para el Punto 4.
+\`\`\`
+`;
+            }
+
+            startBtn.addEventListener('click', () => {
+                const studentId = studentIdInput.value.trim();
+                if (!studentId || !/^\d+$/.test(studentId)) {
+                    idError.textContent = 'Por favor, ingrese un número de documento válido (solo números).';
+                    idError.classList.remove('hidden');
+                    return;
+                }
+                idError.classList.add('hidden');
+                
+                const storageKey = 'examGenerated_' + studentId;
+                if (localStorage.getItem(storageKey)) {
+                    startScreen.classList.add('hidden');
+                    lockoutScreen.classList.remove('hidden');
+                    return;
+                }
+
+                // 1. Crear semilla y generador aleatorio
+                const seed = cyrb128(studentId);
+                seededRandom = mulberry32(seed[0]);
+
+                // 2. Generar y mostrar examen
+                const exam = generateExam(seededRandom);
+                displayExam(exam, seededRandom);
+                
+                // 3. Generar y mostrar plantilla Rmd
+                const rmdTemplate = generateRmdTemplate(studentId);
+                rmdCode.textContent = rmdTemplate;
+
+                // 4. Actualizar UI
+                displayId.textContent = studentId;
+                timestamp.textContent = new Date().toLocaleString('es-CO');
+                startScreen.classList.add('hidden');
+                examView.classList.remove('hidden');
+
+                // 5. Guardar estado
+                localStorage.setItem(storageKey, 'true');
+            });
+
+            copyBtn.addEventListener('click', () => {
+                const textToCopy = rmdCode.textContent;
+                navigator.clipboard.writeText(textToCopy).then(() => {
+                    copyBtn.textContent = '¡Copiado!';
+                    setTimeout(() => {
+                        copyBtn.textContent = 'Copiar';
+                    }, 2000);
+                }).catch(err => {
+                    console.error('Error al copiar: ', err);
+                    copyBtn.textContent = 'Error';
+                });
+            });
+        });
+    </script>
+</body>
+</html>
+
